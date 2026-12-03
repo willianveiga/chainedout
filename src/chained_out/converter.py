@@ -1,0 +1,280 @@
+"""Convert LinkedIn data-export CSV files into JSON Resume data."""
+
+import csv
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, TypeAlias, cast
+
+CsvRow: TypeAlias = dict[str, str]
+Resume: TypeAlias = dict[str, Any]
+
+SUPPORTED_FILES = {
+    "profile",
+    "positions",
+    "education",
+    "skills",
+    "certifications",
+    "languages",
+    "projects",
+    "courses",
+    "honors",
+}
+
+LINKEDIN_WEBSITE_PATTERN = re.compile(
+    r"(?:^|\[|,)\s*[^:,\]]+\s*:\s*((?:https?://|www\.)[^,\]]+)", re.IGNORECASE
+)
+
+
+@dataclass
+class ConversionResult:
+    resume: Resume
+    warnings: list[str] = field(default_factory=list)
+
+
+def _clean(value: str | None) -> str:
+    return (value or "").strip()
+
+
+def _first(row: CsvRow, *names: str) -> str:
+    normalized = {key.strip().casefold(): _clean(value) for key, value in row.items() if key}
+    for name in names:
+        value = normalized.get(name.casefold(), "")
+        if value:
+            return value
+    return ""
+
+
+def _website(value: str) -> str:
+    """Remove LinkedIn's website category wrapper, such as ``[PERSONAL:https://…]``."""
+    match = LINKEDIN_WEBSITE_PATTERN.search(value)
+    return match.group(1).strip() if match else value
+
+
+def _compact(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: compacted
+            for key, item in value.items()
+            if (compacted := _compact(item)) not in ("", [], {}, None)
+        }
+    if isinstance(value, list):
+        return [
+            compacted for item in value if (compacted := _compact(item)) not in ("", [], {}, None)
+        ]
+    return value
+
+
+def _read_csv(path: Path) -> list[CsvRow]:
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _file_kind(path: Path) -> str | None:
+    kind = path.stem.strip().casefold()
+    return kind if kind in SUPPORTED_FILES else None
+
+
+def discover_csvs(inputs: Iterable[str | Path]) -> tuple[dict[str, list[Path]], list[str]]:
+    found: dict[str, list[Path]] = {}
+    warnings: list[str] = []
+    for raw in inputs:
+        path = Path(raw).expanduser()
+        if not path.exists():
+            raise FileNotFoundError(f"Input does not exist: {path}")
+        is_directory = path.is_dir()
+        candidates = sorted(path.glob("*.csv")) if is_directory else [path]
+        for candidate in candidates:
+            if candidate.suffix.casefold() != ".csv":
+                warnings.append(f"Ignored non-CSV input: {candidate}")
+                continue
+            kind = _file_kind(candidate)
+            if kind is None:
+                if not is_directory:
+                    warnings.append(f"Ignored unsupported CSV: {candidate.name}")
+                continue
+            found.setdefault(kind, []).append(candidate)
+    return found, warnings
+
+
+def _load_rows(files: dict[str, list[Path]]) -> dict[str, list[CsvRow]]:
+    rows: dict[str, list[CsvRow]] = {}
+    for kind, paths in files.items():
+        rows[kind] = []
+        for path in paths:
+            try:
+                rows[kind].extend(_read_csv(path))
+            except (OSError, UnicodeError, csv.Error) as exc:
+                raise ValueError(f"Could not read {path}: {exc}") from exc
+    return rows
+
+
+def _convert_profile(rows: list[CsvRow]) -> Resume:
+    if not rows:
+        return {}
+    row = rows[0]
+    first = _first(row, "First Name")
+    last = _first(row, "Last Name")
+    return cast(
+        Resume,
+        _compact(
+            {
+                "name": " ".join(part for part in (first, last) if part),
+                "label": _first(row, "Headline"),
+                "email": _first(row, "Email Address", "Email"),
+                "phone": _first(row, "Phone Number", "Phone"),
+                "url": _website(
+                    _first(row, "Websites", "Website", "Profile URL", "Public Profile Url")
+                ),
+                "summary": _first(row, "Summary", "About"),
+                "location": {
+                    "address": _first(row, "Address"),
+                    "city": _first(row, "Geo Location", "Location"),
+                },
+            },
+        ),
+    )
+
+
+def _convert_positions(rows: list[CsvRow], warnings: list[str]) -> list[Resume]:
+    work = []
+    for row in rows:
+        item = _compact(
+            {
+                "name": _first(row, "Company Name", "Company"),
+                "position": _first(row, "Title", "Position"),
+                "url": _first(row, "Company URL", "URL"),
+                "startDate": _first(row, "Started On", "Start Date"),
+                "endDate": _first(row, "Finished On", "End Date"),
+                "summary": _first(row, "Description"),
+                "location": _first(row, "Location"),
+            }
+        )
+        if item.get("name") or item.get("position"):
+            work.append(item)
+        else:
+            warnings.append("Skipped a Positions row without a company or title.")
+    return work
+
+
+def _convert_education(rows: list[CsvRow], warnings: list[str]) -> list[Resume]:
+    education = []
+    for row in rows:
+        item = _compact(
+            {
+                "institution": _first(row, "School Name", "School"),
+                "url": _first(row, "School URL", "URL"),
+                "area": _first(row, "Field Of Study", "Field of Study"),
+                "studyType": _first(row, "Degree Name", "Degree"),
+                "startDate": _first(row, "Start Date", "Started On"),
+                "endDate": _first(row, "End Date", "Finished On"),
+                "score": _first(row, "Grade"),
+            }
+        )
+        if item.get("institution"):
+            education.append(item)
+        else:
+            warnings.append("Skipped an Education row without a school.")
+    return education
+
+
+def _convert_skills(rows: list[CsvRow]) -> list[Resume]:
+    names = [_first(row, "Name", "Skill Name", "Skill") for row in rows]
+    unique_names = dict.fromkeys(name for name in names if name)
+    return [{"name": name, "keywords": [name]} for name in unique_names]
+
+
+def _convert_certifications(rows: list[CsvRow]) -> list[Resume]:
+    certificates = []
+    for row in rows:
+        item = _compact(
+            {
+                "name": _first(row, "Name", "Certification Name"),
+                "date": _first(row, "Started On", "Issue Date"),
+                "issuer": _first(row, "Authority", "Issuing Organization"),
+                "url": _first(row, "Url", "URL"),
+            }
+        )
+        if item.get("name"):
+            certificates.append(item)
+    return certificates
+
+
+def _convert_languages(rows: list[CsvRow]) -> list[Resume]:
+    languages = []
+    for row in rows:
+        item = _compact(
+            {"language": _first(row, "Name", "Language"), "fluency": _first(row, "Proficiency")}
+        )
+        if item.get("language"):
+            languages.append(item)
+    return languages
+
+
+def _convert_projects(rows: list[CsvRow]) -> list[Resume]:
+    projects = []
+    for row in rows:
+        item = _compact(
+            {
+                "name": _first(row, "Title", "Name"),
+                "description": _first(row, "Description"),
+                "startDate": _first(row, "Started On", "Start Date"),
+                "endDate": _first(row, "Finished On", "End Date"),
+                "url": _first(row, "Url", "URL"),
+            }
+        )
+        if item.get("name"):
+            projects.append(item)
+    return projects
+
+
+def _convert_awards(rows: list[CsvRow]) -> list[Resume]:
+    awards = []
+    for row in rows:
+        item = _compact(
+            {
+                "title": _first(row, "Title", "Name"),
+                "date": _first(row, "Issued On", "Issue Date"),
+                "awarder": _first(row, "Issuer"),
+                "summary": _first(row, "Description"),
+            }
+        )
+        if item.get("title"):
+            awards.append(item)
+    return awards
+
+
+def _attach_courses(resume: Resume, rows: list[CsvRow], warnings: list[str]) -> None:
+    names = [_first(row, "Name", "Course Name") for row in rows]
+    courses = list(dict.fromkeys(name for name in names if name))
+    education = resume.get("education", [])
+    if courses and education:
+        education[0]["courses"] = courses
+    elif courses:
+        warnings.append(
+            "Skipped Courses rows because no Education entry was available to attach them to."
+        )
+
+
+def convert(inputs: Iterable[str | Path], *, strict: bool = False) -> ConversionResult:
+    files, warnings = discover_csvs(inputs)
+    if not files:
+        raise ValueError("No supported LinkedIn CSV files were found.")
+    rows = _load_rows(files)
+
+    resume: Resume = {
+        "basics": _convert_profile(rows.get("profile", [])),
+        "work": _convert_positions(rows.get("positions", []), warnings),
+        "education": _convert_education(rows.get("education", []), warnings),
+        "skills": _convert_skills(rows.get("skills", [])),
+        "certificates": _convert_certifications(rows.get("certifications", [])),
+        "languages": _convert_languages(rows.get("languages", [])),
+        "projects": _convert_projects(rows.get("projects", [])),
+        "awards": _convert_awards(rows.get("honors", [])),
+    }
+    _attach_courses(resume, rows.get("courses", []), warnings)
+
+    if strict and warnings:
+        raise ValueError("Strict conversion failed: " + " ".join(warnings))
+    return ConversionResult(resume=_compact(resume), warnings=warnings)
