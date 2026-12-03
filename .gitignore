@@ -19,6 +19,7 @@ dist/
 !.env.example
 
 resume.json
+resume.pdf
 linkedin-export/
 Basic_LinkedInDataExport/
 

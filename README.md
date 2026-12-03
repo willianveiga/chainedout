@@ -26,12 +26,15 @@ locally and does not upload personal data.
 Clone the repository and install it in an isolated environment:
 
 ```bash
+git clone https://github.com/willianveiga/chainedout.git
+cd chainedout
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install .
 ```
 
-For development tools, install the `dev` extra instead:
+On Windows, activate the environment with `.venv\Scripts\activate` instead. For development,
+install the project in editable mode with the `dev` extra:
 
 ```bash
 python -m pip install -e '.[dev]'
@@ -39,7 +42,7 @@ python -m pip install -e '.[dev]'
 
 ## Usage
 
-Convert an extracted LinkedIn export to JSON:
+JSON Resume is the default output format. Convert an extracted LinkedIn export to a JSON file:
 
 ```bash
 chainedout ~/Downloads/Basic_LinkedInDataExport -o resume.json
@@ -66,16 +69,19 @@ chainedout linkedin-export/ --format pdf -o resume.pdf
 PDF is binary, so `--output` is required for PDF export and PDF data is never printed to
 standard output.
 
-Warnings are written to standard error. Suppress them when necessary with `--quiet` or `-q`:
+Warnings are written to standard error. Suppress them when necessary with `--quiet` or `-q`.
+The option works with both output formats:
 
 ```bash
 chainedout linkedin-export/ --quiet | jq '.work'
+chainedout linkedin-export/ --format pdf --quiet -o resume.pdf
 ```
 
-Use `--strict` to fail when conversion produces a warning:
+Use `--strict` to fail when conversion produces a warning. It also works with JSON and PDF:
 
 ```bash
 chainedout linkedin-export/ --strict -o resume.json
+chainedout linkedin-export/ --format pdf --strict -o resume.pdf
 ```
 
 Run `chainedout --help` to see every option and more examples.
@@ -92,8 +98,12 @@ reports recognized rows it cannot use. Categorized website values such as
 
 ## Privacy
 
-Conversion happens locally. Export directories and generated `resume.json` files are excluded
-by `.gitignore`, but always review `git status` before committing personal data.
+Conversion happens locally, and both JSON and PDF outputs can contain personal data. The
+conventional output names `resume.json` and `resume.pdf`, along with common LinkedIn export
+directory names, are excluded by `.gitignore`.
+
+Custom output names are not ignored automatically. Always run `git status` and review every
+staged file before committing.
 
 ## Limitations
 
