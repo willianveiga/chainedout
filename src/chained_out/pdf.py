@@ -36,7 +36,9 @@ def _add_section(
             or entry.get("studyType")
             or entry.get("title")
             or entry.get("name"),
-            entry.get("name") if entry.get("position") else entry.get("institution"),
+            entry.get("name")
+            if entry.get("position")
+            else entry.get("institution") or entry.get("area"),
         )
         dates = _joined(
             entry.get("startDate") or entry.get("date"), entry.get("endDate"), separator=" – "

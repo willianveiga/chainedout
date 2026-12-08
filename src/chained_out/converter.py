@@ -4,6 +4,9 @@ import csv
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import date, datetime
+from email.errors import HeaderParseError
+from email.headerregistry import Address
 from pathlib import Path
 from typing import Any, TypeAlias, cast
 
@@ -24,6 +27,14 @@ SUPPORTED_FILES = {
 
 LINKEDIN_WEBSITE_PATTERN = re.compile(
     r"(?:^|\[|,)\s*[^:,\]]+\s*:\s*((?:https?://|www\.)[^,\]]+)", re.IGNORECASE
+)
+RESUME_DATE = re.compile(r"[12][0-9]{3}(?:-[0-9]{2}(?:-[0-9]{2})?)?")
+WEB_URL = re.compile(
+    r"https?://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?"
+    r"(?:/(?:[a-z0-9._~!$&'()*+,;=:@/-]|%[0-9a-f]{2})*)?"
+    r"(?:\?(?:[a-z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-f]{2})*)?"
+    r"(?:#(?:[a-z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-f]{2})*)?",
+    re.IGNORECASE | re.ASCII,
 )
 
 
@@ -50,6 +61,59 @@ def _website(value: str) -> str:
     """Remove LinkedIn's website category wrapper, such as ``[PERSONAL:https://…]``."""
     match = LINKEDIN_WEBSITE_PATTERN.search(value)
     return match.group(1).strip() if match else value
+
+
+def _resume_date(value: str) -> str:
+    if value.casefold() in {"present", "current"}:
+        return ""
+    if RESUME_DATE.fullmatch(value):
+        try:
+            date.fromisoformat(value + {4: "-01-01", 7: "-01", 10: ""}[len(value)])
+        except ValueError:
+            return ""
+        return value
+    for pattern, precision in (
+        ("%d %b %Y", 10),
+        ("%d %B %Y", 10),
+        ("%b %Y", 7),
+        ("%B %Y", 7),
+    ):
+        try:
+            normalized = datetime.strptime(value, pattern).date().isoformat()[:precision]
+        except ValueError:
+            continue
+        return normalized if RESUME_DATE.fullmatch(normalized) else ""
+    return ""
+
+
+def _resume_url(value: str) -> str:
+    if value.lower().startswith("www."):
+        value = "https://" + value
+    return value if WEB_URL.fullmatch(value) else ""
+
+
+def _resume_email(value: str) -> str:
+    try:
+        address = Address(addr_spec=value)
+    except (ValueError, HeaderParseError, IndexError):
+        return ""
+    return address.addr_spec if address.domain and value.isascii() else ""
+
+
+def _normalize_schema_fields(section: str, entry: Resume, warnings: list[str]) -> None:
+    for key, normalize in (
+        ("startDate", _resume_date),
+        ("endDate", _resume_date),
+        ("date", _resume_date),
+        ("url", _resume_url),
+        ("email", _resume_email),
+    ):
+        value = entry.get(key)
+        if not value:
+            continue
+        entry[key] = normalize(value)
+        if not entry[key] and not (key == "endDate" and value.casefold() in {"present", "current"}):
+            warnings.append(f"Omitted invalid JSON Resume field: {section}.{key}.")
 
 
 def _compact(value: Any) -> Any:
@@ -245,16 +309,9 @@ def _convert_awards(rows: list[CsvRow]) -> list[Resume]:
     return awards
 
 
-def _attach_courses(resume: Resume, rows: list[CsvRow], warnings: list[str]) -> None:
+def _convert_courses(rows: list[CsvRow]) -> list[Resume]:
     names = [_first(row, "Name", "Course Name") for row in rows]
-    courses = list(dict.fromkeys(name for name in names if name))
-    education = resume.get("education", [])
-    if courses and education:
-        education[0]["courses"] = courses
-    elif courses:
-        warnings.append(
-            "Skipped Courses rows because no Education entry was available to attach them to."
-        )
+    return [{"studyType": "Course", "area": name} for name in dict.fromkeys(names) if name]
 
 
 def convert(inputs: Iterable[str | Path], *, strict: bool = False) -> ConversionResult:
@@ -266,15 +323,17 @@ def convert(inputs: Iterable[str | Path], *, strict: bool = False) -> Conversion
     resume: Resume = {
         "basics": _convert_profile(rows.get("profile", [])),
         "work": _convert_positions(rows.get("positions", []), warnings),
-        "education": _convert_education(rows.get("education", []), warnings),
+        "education": _convert_education(rows.get("education", []), warnings)
+        + _convert_courses(rows.get("courses", [])),
         "skills": _convert_skills(rows.get("skills", [])),
         "certificates": _convert_certifications(rows.get("certifications", [])),
         "languages": _convert_languages(rows.get("languages", [])),
         "projects": _convert_projects(rows.get("projects", [])),
         "awards": _convert_awards(rows.get("honors", [])),
     }
-    _attach_courses(resume, rows.get("courses", []), warnings)
-
+    for section, entries in resume.items():
+        for entry in entries if isinstance(entries, list) else [entries]:
+            _normalize_schema_fields(section, entry, warnings)
     if strict and warnings:
         raise ValueError("Strict conversion failed: " + " ".join(warnings))
     return ConversionResult(resume=_compact(resume), warnings=warnings)
