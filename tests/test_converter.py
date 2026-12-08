@@ -56,6 +56,10 @@ def test_converts_standalone_courses_without_education(tmp_path, write_csv):
         ("https://%65xample.com/cv", "https://%65xample.com/cv"),
         ("http://[v1.fe]/cv", "http://[v1.fe]/cv"),
         ("[PERSONAL:https://[2001:db8::1]/cv]", "https://[2001:db8::1]/cv"),
+        (
+            "[PERSONAL:https://user@[2001:db8::1]:8443/cv, COMPANY:https://company.example]",
+            "https://user@[2001:db8::1]:8443/cv",
+        ),
         ("[PERSONAL:https://mysite.com, COMPANY:https://company.example]", "https://mysite.com"),
     ],
 )

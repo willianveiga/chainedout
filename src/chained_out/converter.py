@@ -29,7 +29,8 @@ SUPPORTED_FILES = {
 }
 
 LINKEDIN_WEBSITE_PATTERN = re.compile(
-    r"(?:^|\[|,)\s*[^:,\]]+\s*:\s*((?:https?://|www\.)(?:\[[^\]]+\])?[^,\]]*)",
+    # A bracketed host can appear after userinfo inside the outer LinkedIn wrapper.
+    r"(?:^|\[|,)\s*[^:,\]]+\s*:\s*((?:https?://|www\.)(?:\[[^\[\]]+\]|[^,\[\]])*)",
     re.IGNORECASE,
 )
 RESUME_DATE = re.compile(r"[12][0-9]{3}(?:-[0-9]{2}(?:-[0-9]{2})?)?")
