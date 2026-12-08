@@ -9,6 +9,7 @@ from email.errors import HeaderParseError
 from email.headerregistry import Address
 from pathlib import Path
 from typing import Any, TypeAlias, cast
+from urllib.parse import urlsplit
 
 CsvRow: TypeAlias = dict[str, str]
 Resume: TypeAlias = dict[str, Any]
@@ -26,11 +27,12 @@ SUPPORTED_FILES = {
 }
 
 LINKEDIN_WEBSITE_PATTERN = re.compile(
-    r"(?:^|\[|,)\s*[^:,\]]+\s*:\s*((?:https?://|www\.)[^,\]]+)", re.IGNORECASE
+    r"(?:^|\[|,)\s*[^:,\]]+\s*:\s*((?:https?://|www\.)(?:\[[^\]]+\])?[^,\]]*)",
+    re.IGNORECASE,
 )
 RESUME_DATE = re.compile(r"[12][0-9]{3}(?:-[0-9]{2}(?:-[0-9]{2})?)?")
 WEB_URL = re.compile(
-    r"https?://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?"
+    r"https?://(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])(?::[0-9]+)?"
     r"(?:/(?:[a-z0-9._~!$&'()*+,;=:@/-]|%[0-9a-f]{2})*)?"
     r"(?:\?(?:[a-z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-f]{2})*)?"
     r"(?:#(?:[a-z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-f]{2})*)?",
@@ -89,7 +91,20 @@ def _resume_date(value: str) -> str:
 def _resume_url(value: str) -> str:
     if value.lower().startswith("www."):
         value = "https://" + value
-    return value if WEB_URL.fullmatch(value) else ""
+    if not WEB_URL.fullmatch(value):
+        return ""
+    try:
+        # urlsplit validates bracketed IP literals.
+        urlsplit(value)
+    except ValueError:
+        return ""
+    return value
+
+
+def _certificate_date(value: str) -> str:
+    normalized = _resume_date(value)
+    # JSON Resume 1.0.0 requires a full certificate date.
+    return normalized if len(normalized) == 10 else ""
 
 
 def _resume_email(value: str) -> str:
@@ -104,7 +119,7 @@ def _normalize_schema_fields(section: str, entry: Resume, warnings: list[str]) -
     for key, normalize in (
         ("startDate", _resume_date),
         ("endDate", _resume_date),
-        ("date", _resume_date),
+        ("date", _certificate_date if section == "certificates" else _resume_date),
         ("url", _resume_url),
         ("email", _resume_email),
     ):

@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft7Validator
 from jsonschema.validators import validator_for
 
 
@@ -25,9 +26,9 @@ def test_cli_json_conforms_to_json_resume_schema(tmp_path, write_csv, schema_ver
         "Education.csv": {"School Name": "Example University"},
         "Courses.csv": {"Name": "Logic"},
         "Skills.csv": {"Name": "Mathematics"},
-        "Certifications.csv": {"Name": "Training", "Issue Date": "2021"},
+        "Certifications.csv": {"Name": "Training", "Issue Date": "2021-05-06"},
         "Languages.csv": {"Name": "English"},
-        "Projects.csv": {"Title": "Example Project", "URL": "https://example.com/project"},
+        "Projects.csv": {"Title": "Example Project", "URL": "https://[2001:db8::1]/project"},
         "Honors.csv": {"Title": "Example Award", "Issue Date": "2022"},
     }
     for filename, row in examples.items():
@@ -42,7 +43,10 @@ def test_cli_json_conforms_to_json_resume_schema(tmp_path, write_csv, schema_ver
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     validator = validator_for(schema)
     validator.check_schema(schema)
-    validator(schema, format_checker=validator.FORMAT_CHECKER).validate(resume)
+    # The Draft 4 checker omits the date format used by the 1.0.0 schema.
+    validator(schema, format_checker=Draft7Validator.FORMAT_CHECKER).validate(resume)
+    assert resume["certificates"][0]["date"] == "2021-05-06"
+    assert resume["projects"][0]["url"] == "https://[2001:db8::1]/project"
     assert set(resume) == {
         "basics",
         "work",

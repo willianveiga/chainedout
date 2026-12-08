@@ -50,6 +50,7 @@ def test_converts_standalone_courses_without_education(tmp_path, write_csv):
     [
         ("[PERSONAL:https://mysite.com]", "https://mysite.com"),
         ("https://mysite.com", "https://mysite.com"),
+        ("[PERSONAL:https://[2001:db8::1]/cv]", "https://[2001:db8::1]/cv"),
         ("[PERSONAL:https://mysite.com, COMPANY:https://company.example]", "https://mysite.com"),
     ],
 )
@@ -87,6 +88,20 @@ def test_normalizes_json_resume_fields(tmp_path, write_csv):
     ]
     with pytest.raises(ValueError, match="Strict conversion failed"):
         convert([tmp_path], strict=True)
+
+
+@pytest.mark.parametrize("partial_date", ["2021", "May 2021"])
+def test_omits_partial_certificate_dates(tmp_path, write_csv, partial_date):
+    certificates = write_csv(
+        tmp_path, "Certifications.csv", [{"Name": "Training", "Issue Date": partial_date}]
+    )
+
+    result = convert([certificates])
+
+    assert result.resume["certificates"] == [{"name": "Training"}]
+    assert result.warnings == ["Omitted invalid JSON Resume field: certificates.date."]
+    with pytest.raises(ValueError, match=r"certificates\.date"):
+        convert([certificates], strict=True)
 
 
 def test_converts_additional_linkedin_files(tmp_path, write_csv):

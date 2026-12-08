@@ -98,6 +98,7 @@ LinkedIn occasionally changes column names. ChainedOut accepts several known var
 reports recognized rows it cannot use. Categorized website values such as
 `[PERSONAL:https://example.com]` are normalized to plain URLs.
 Recognized dates are converted to JSON Resume's year, year-month, or full date format.
+Certificate dates require a full date for JSON Resume 1.0.0 compatibility.
 Ongoing positions have no end date. Invalid dates, unusable email addresses, and URLs
 that cannot be represented as absolute HTTP(S) links are omitted with a warning.
 
