@@ -51,6 +51,7 @@ def test_converts_standalone_courses_without_education(tmp_path, write_csv):
         ("[PERSONAL:https://mysite.com]", "https://mysite.com"),
         ("https://mysite.com", "https://mysite.com"),
         ("https://example.com./cv", "https://example.com./cv"),
+        ("https://example.com:65535/cv", "https://example.com:65535/cv"),
         ("[PERSONAL:https://[2001:db8::1]/cv]", "https://[2001:db8::1]/cv"),
         ("[PERSONAL:https://mysite.com, COMPANY:https://company.example]", "https://mysite.com"),
     ],
@@ -58,6 +59,17 @@ def test_converts_standalone_courses_without_education(tmp_path, write_csv):
 def test_normalizes_linkedin_website(exported, expected, tmp_path, write_csv):
     profile = write_csv(tmp_path, "Profile.csv", [{"Websites": exported}])
     assert convert([profile], strict=True).resume["basics"]["url"] == expected
+
+
+def test_omits_url_with_out_of_range_port(tmp_path, write_csv):
+    profile = write_csv(tmp_path, "Profile.csv", [{"Websites": "https://example.com:65536/cv"}])
+
+    result = convert([profile])
+
+    assert "url" not in result.resume.get("basics", {})
+    assert result.warnings == ["Omitted invalid JSON Resume field: basics.url."]
+    with pytest.raises(ValueError, match=r"basics\.url"):
+        convert([profile], strict=True)
 
 
 def test_normalizes_json_resume_fields(tmp_path, write_csv):

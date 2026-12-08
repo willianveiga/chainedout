@@ -94,8 +94,8 @@ def _resume_url(value: str) -> str:
     if not WEB_URL.fullmatch(value):
         return ""
     try:
-        # urlsplit validates bracketed IP literals.
-        urlsplit(value)
+        # urlsplit validates bracketed IP literals and checks the port on access.
+        _ = urlsplit(value).port
     except ValueError:
         return ""
     return value
