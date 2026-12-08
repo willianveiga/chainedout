@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any, TypeAlias, cast
 from urllib.parse import urlsplit
 
+from rfc3986_validator import validate_rfc3986
+
 CsvRow: TypeAlias = dict[str, str]
 Resume: TypeAlias = dict[str, Any]
 
@@ -31,13 +33,6 @@ LINKEDIN_WEBSITE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 RESUME_DATE = re.compile(r"[12][0-9]{3}(?:-[0-9]{2}(?:-[0-9]{2})?)?")
-WEB_URL = re.compile(
-    r"https?://(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[0-9a-f:.]+\])(?::[0-9]+)?"
-    r"(?:/(?:[a-z0-9._~!$&'()*+,;=:@/-]|%[0-9a-f]{2})*)?"
-    r"(?:\?(?:[a-z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-f]{2})*)?"
-    r"(?:#(?:[a-z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-f]{2})*)?",
-    re.IGNORECASE | re.ASCII,
-)
 
 
 @dataclass
@@ -91,14 +86,15 @@ def _resume_date(value: str) -> str:
 def _resume_url(value: str) -> str:
     if value.lower().startswith("www."):
         value = "https://" + value
-    if not WEB_URL.fullmatch(value):
+    if not validate_rfc3986(value):
         return ""
     try:
-        # urlsplit validates bracketed IP literals and checks the port on access.
-        _ = urlsplit(value).port
+        parsed = urlsplit(value)
+        # URI syntax permits any number of port digits; urlsplit checks the range on access.
+        _ = parsed.port
     except ValueError:
         return ""
-    return value
+    return value if parsed.scheme in {"http", "https"} and parsed.hostname else ""
 
 
 def _certificate_date(value: str) -> str:

@@ -12,6 +12,7 @@ license = "MIT"
 authors = [{name = "ChainedOut contributors"}]
 dependencies = [
     "reportlab>=4.2",
+    "rfc3986-validator>=0.1.1",
 ]
 
 [project.optional-dependencies]
@@ -61,6 +62,6 @@ strict = true
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = "reportlab.*"
+module = ["reportlab.*", "rfc3986_validator"]
 ignore_missing_imports = true
 

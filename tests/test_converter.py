@@ -52,6 +52,9 @@ def test_converts_standalone_courses_without_education(tmp_path, write_csv):
         ("https://mysite.com", "https://mysite.com"),
         ("https://example.com./cv", "https://example.com./cv"),
         ("https://example.com:65535/cv", "https://example.com:65535/cv"),
+        ("https://user@example.com/cv", "https://user@example.com/cv"),
+        ("https://%65xample.com/cv", "https://%65xample.com/cv"),
+        ("http://[v1.fe]/cv", "http://[v1.fe]/cv"),
         ("[PERSONAL:https://[2001:db8::1]/cv]", "https://[2001:db8::1]/cv"),
         ("[PERSONAL:https://mysite.com, COMPANY:https://company.example]", "https://mysite.com"),
     ],
@@ -61,8 +64,17 @@ def test_normalizes_linkedin_website(exported, expected, tmp_path, write_csv):
     assert convert([profile], strict=True).resume["basics"]["url"] == expected
 
 
-def test_omits_url_with_out_of_range_port(tmp_path, write_csv):
-    profile = write_csv(tmp_path, "Profile.csv", [{"Websites": "https://example.com:65536/cv"}])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com:65536/cv",
+        "https://example.com/%zz",
+        "https:///cv",
+        "ftp://example.com/cv",
+    ],
+)
+def test_omits_invalid_or_unsupported_web_url(tmp_path, write_csv, url):
+    profile = write_csv(tmp_path, "Profile.csv", [{"Websites": url}])
 
     result = convert([profile])
 
