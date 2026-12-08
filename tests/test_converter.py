@@ -50,13 +50,14 @@ def test_converts_standalone_courses_without_education(tmp_path, write_csv):
     [
         ("[PERSONAL:https://mysite.com]", "https://mysite.com"),
         ("https://mysite.com", "https://mysite.com"),
+        ("https://example.com./cv", "https://example.com./cv"),
         ("[PERSONAL:https://[2001:db8::1]/cv]", "https://[2001:db8::1]/cv"),
         ("[PERSONAL:https://mysite.com, COMPANY:https://company.example]", "https://mysite.com"),
     ],
 )
 def test_normalizes_linkedin_website(exported, expected, tmp_path, write_csv):
     profile = write_csv(tmp_path, "Profile.csv", [{"Websites": exported}])
-    assert convert([profile]).resume["basics"]["url"] == expected
+    assert convert([profile], strict=True).resume["basics"]["url"] == expected
 
 
 def test_normalizes_json_resume_fields(tmp_path, write_csv):
