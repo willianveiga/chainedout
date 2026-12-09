@@ -91,10 +91,19 @@ Run `chainedout --help` to see every option and more examples.
 ChainedOut recognizes `Profile.csv`, `Positions.csv`, `Education.csv`, `Skills.csv`,
 `Certifications.csv`, `Languages.csv`, `Projects.csv`, `Courses.csv`, and `Honors.csv`.
 Unrelated CSVs found inside an export directory are ignored.
+Standalone courses become individual JSON Resume education entries with `studyType` set to
+`Course`.
 
 LinkedIn occasionally changes column names. ChainedOut accepts several known variants and
 reports recognized rows it cannot use. Categorized website values such as
 `[PERSONAL:https://example.com]` are normalized to plain URLs.
+Recognized dates are converted to JSON Resume's year, year-month, or full date format.
+Certificate dates require a full date for JSON Resume 1.0.0 compatibility.
+Ongoing positions have no end date. Invalid dates, unusable email addresses, and URLs
+that cannot be represented as absolute HTTP(S) links are omitted with a warning.
+
+The test suite validates JSON output generated from synthetic LinkedIn exports against
+the official JSON Resume schemas for versions **1.11.0** and **1.0.0**.
 
 ## Privacy
 
